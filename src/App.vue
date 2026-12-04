@@ -275,7 +275,7 @@ onMounted(refresh)
 
 <template>
   <div class="container">
-    <h1>错题本 Aarron</h1>
+    <h1>贤之错题集</h1>
     <p class="muted">孩子可独立使用；下方每个关键步骤都有“家长视角（可折叠）”说明。数据保存在本机（离线可看）。</p>
 
     <div class="card" style="margin-bottom: 12px;">
