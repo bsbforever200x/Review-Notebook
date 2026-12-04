@@ -1,0 +1,310 @@
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import QRCode from 'qrcode'
+import { listQuestions, saveQuestion, deleteQuestion, exportBackup, importBackup } from './db'
+import ParentView from './components/ParentView.vue'
+
+const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '道法', '历史']
+
+const view = ref('list')
+const loading = ref(false)
+const questions = ref([])
+const activeId = ref(null)
+const qrDataUrl = ref('')
+const currentUrl = ref('')
+
+const networkHint = computed(() => {
+  const host = window.location.hostname
+  if (host === 'localhost' || host === '127.0.0.1') {
+    return '你当前用 localhost 打开，手机/iPad 无法直接访问。请在同一 Wi‑Fi 下，用电脑的局域网 IP 打开本页面（Vite 启动后会显示 Network 地址），再生成二维码。'
+  }
+  return `你当前以局域网地址 ${host} 访问，手机扫码生成的二维码可用于同一 Wi‑Fi 下的设备。`
+})
+
+async function makeQr() {
+  currentUrl.value = window.location.href
+  try {
+    qrDataUrl.value = await QRCode.toDataURL(currentUrl.value, { width: 220, margin: 1 })
+  } catch (e) {
+    alert('生成二维码失败：' + (e?.message || e))
+  }
+}
+
+const form = reactive({
+  id: '',
+  subject: '数学',
+  title: '',
+  content: '',
+  mistakeReason: '',
+  status: '待巩固',
+  aiGuideNote: '',
+  images: [],
+  createdAt: 0,
+  updatedAt: 0
+})
+
+const current = computed(() => questions.value.find(q => q.id === activeId.value) || null)
+
+function resetForm() {
+  form.id = ''
+  form.subject = '数学'
+  form.title = ''
+  form.content = ''
+  form.mistakeReason = ''
+  form.status = '待巩固'
+  form.aiGuideNote = ''
+  form.images = []
+  form.createdAt = 0
+  form.updatedAt = 0
+}
+
+async function refresh() {
+  loading.value = true
+  try {
+    questions.value = await listQuestions()
+  } finally {
+    loading.value = false
+  }
+}
+
+function openNew() {
+  resetForm()
+  view.value = 'edit'
+}
+
+function openEdit(item) {
+  form.id = item.id
+  form.subject = item.subject || '数学'
+  form.title = item.title || ''
+  form.content = item.content || ''
+  form.mistakeReason = item.mistakeReason || ''
+  form.status = item.status || '待巩固'
+  form.aiGuideNote = item.aiGuideNote || ''
+  form.images = Array.isArray(item.images) ? [...item.images] : []
+  form.createdAt = item.createdAt || Date.now()
+  form.updatedAt = item.updatedAt || Date.now()
+  view.value = 'edit'
+}
+
+function openDetail(item) {
+  activeId.value = item.id
+  view.value = 'detail'
+}
+
+function onPickImages(event) {
+  const files = Array.from(event.target.files || [])
+  if (files.length === 0) return
+  let pending = files.length
+  files.forEach(file => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        form.images.push(reader.result)
+      }
+      pending -= 1
+      if (pending === 0) {
+        event.target.value = ''
+      }
+    }
+    reader.onerror = () => {
+      pending -= 1
+      if (pending === 0) {
+        event.target.value = ''
+      }
+      alert('读取图片失败：' + file.name)
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
+function removeImage(idx) {
+  form.images.splice(idx, 1)
+}
+
+async function save() {
+  if (!form.title.trim()) {
+    alert('请填写题目标题（至少一句话）')
+    return
+  }
+  const now = Date.now()
+  const payload = {
+    id: form.id || `q_${now}_${Math.random().toString(16).slice(2)}`,
+    subject: form.subject,
+    title: form.title.trim(),
+    content: form.content.trim(),
+    mistakeReason: form.mistakeReason.trim(),
+    status: form.status,
+    aiGuideNote: form.aiGuideNote.trim(),
+    images: form.images || [],
+    createdAt: form.createdAt || now,
+    updatedAt: now
+  }
+  await saveQuestion(payload)
+  await refresh()
+  view.value = 'list'
+}
+
+async function removeCurrent(item) {
+  if (!confirm('确定删除这条错题吗？')) return
+  await deleteQuestion(item.id)
+  await refresh()
+  if (view.value === 'detail') view.value = 'list'
+}
+
+async function handleExport() {
+  await exportBackup()
+}
+
+async function handleImport(event) {
+  const file = event.target.files?.[0]
+  if (!file) return
+  try {
+    const count = await importBackup(file)
+    await refresh()
+    alert(`导入完成，共写入 ${count} 条记录。`)
+  } catch (e) {
+    alert(`导入失败：${e.message || '文件不正确'}`)
+  } finally {
+    event.target.value = ''
+  }
+}
+
+onMounted(refresh)
+</script>
+
+<template>
+  <div class="container">
+    <h1>错题本 Review Notebook</h1>
+    <p class="muted">孩子可独立使用；下方每个关键步骤都有“家长视角（可折叠）”说明。数据保存在本机（离线可看）。</p>
+
+    <div class="card" style="margin-bottom: 12px;">
+      <p class="muted" style="margin: 0 0 10px;">{{ networkHint }}</p>
+      <div class="toolbar">
+        <button class="btn primary" @click="openNew">+ 新增错题</button>
+        <button class="btn" @click="refresh" :disabled="loading">{{ loading ? '刷新中...' : '刷新列表' }}</button>
+        <button class="btn" @click="handleExport">导出备份(JSON)</button>
+        <label class="btn" style="display:inline-flex; align-items:center; gap:6px;">
+          导入备份
+          <input type="file" accept="application/json" @change="handleImport" style="display:none;" />
+        </label>
+        <button class="btn" @click="makeQr">生成局域网访问二维码</button>
+      </div>
+      <div v-if="qrDataUrl" style="margin-top: 12px;">
+        <p class="muted" style="margin: 0 0 6px;">当前地址：{{ currentUrl }}</p>
+        <img :src="qrDataUrl" alt="局域网访问二维码" style="width: 220px; height: 220px; border: 1px solid #e5e7eb; border-radius: 8px;" />
+        <p class="muted" style="margin: 6px 0 0;">用手机/iPad 扫码打开（需与电脑同一 Wi‑Fi，且地址为局域网 IP）。</p>
+      </div>
+      <ParentView title="家长视角：这一步“导出/导入备份”在做什么（不用你懂题也能看懂）">
+        <p><strong>AI/系统在做什么：</strong>“导出备份”把当前设备里保存的错题打包成一个 JSON 文件，你可以手动传到 iPad/电脑再“导入备份”，实现跨设备迁移（这是当前过渡方案）。</p>
+        <p><strong>不会做什么：</strong>不会自动上传到云端、不会偷偷分享给别人。文件由你自行保存和传输。</p>
+        <p><strong>边界提醒：</strong>这是手动操作，不是“自动实时同步”。若两台设备都改过同一条，导入时可能覆盖较旧内容，请以你确认的版本为准。</p>
+      </ParentView>
+    </div>
+
+    <div v-if="view === 'list'" class="grid">
+      <div class="card" v-if="questions.length === 0">
+        <p>还没有错题，点“+ 新增错题”开始记录。</p>
+      </div>
+      <div class="card list-item" v-for="item in questions" :key="item.id">
+        <div>
+          <div><span class="subject-tag">{{ item.subject }}</span> <strong>{{ item.title }}</strong></div>
+          <p class="muted" style="margin: 6px 0 0;">状态：{{ item.status }} ｜ 更新：{{ new Date(item.updatedAt).toLocaleString('zh-CN') }}</p>
+        </div>
+        <div class="toolbar">
+          <button class="btn" @click="openDetail(item)">查看</button>
+          <button class="btn" @click="openEdit(item)">编辑</button>
+          <button class="btn danger" @click="removeCurrent(item)">删除</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-else-if="view === 'edit'" class="card">
+      <h2>{{ form.id ? '编辑错题' : '新增错题' }}</h2>
+
+      <label>学科（7选1）</label>
+      <select v-model="form.subject">
+        <option v-for="s in SUBJECTS" :key="s" :value="s">{{ s }}</option>
+      </select>
+      <ParentView title="家长视角：选择学科这一步 AI/系统在做什么">
+        <p><strong>在做什么：</strong>只是给这条错题打上分类标签，方便筛选和复习。不会根据学科自动提高难度。</p>
+        <p><strong>不超纲说明：</strong>分类不涉及解题内容，本产品引导默认不超纲；如后续启用 AI 辅导，超纲内容需你同意后才显示。</p>
+      </ParentView>
+
+      <label>题目标题（必填）</label>
+      <input v-model="form.title" placeholder="例如：一次函数图像经过点(2,3)求k" />
+
+      <label>题目内容/备注</label>
+      <textarea v-model="form.content" placeholder="可粘贴题干文字，或写拍照后的补充说明"></textarea>
+      <ParentView title="家长视角：录入题目内容这一步 AI/系统在做什么">
+        <p><strong>在做什么：</strong>把你输入的文字保存在本机（离线也能保存）。如果未来接入“图片识别(OCR)”，AI 可能尝试把图中文字转为文本，但识别可能出错，孩子可自行修改。</p>
+        <p><strong>不做什么：</strong>不会擅自上传到陌生服务器（当前版本数据仅在本机；导出文件由你控制）。</p>
+      </ParentView>
+
+      <label>试卷照片（可选，可拍照或从相册选择）</label>
+      <input type="file" accept="image/*" multiple capture="environment" @change="onPickImages" />
+      <p class="muted">提示：图片会保存在本机浏览器中，导出备份(JSON)也会包含图片，文件可能变大。</p>
+      <div v-if="form.images.length" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+        <div v-for="(img, idx) in form.images" :key="idx" style="position:relative;">
+          <img :src="img" alt="试卷照片" style="width:120px; height:120px; object-fit:cover; border:1px solid #e5e7eb; border-radius:8px;" />
+          <button class="btn danger" style="position:absolute; top:2px; right:2px; padding:2px 6px;" @click="removeImage(idx)">删</button>
+        </div>
+      </div>
+
+      <label>我哪里错了/卡点（孩子自述，可空）</label>
+      <textarea v-model="form.mistakeReason" placeholder="例如：审题漏看单位 / 公式记反了"></textarea>
+      <ParentView title="家长视角：孩子写错因这一步 AI/系统在做什么">
+        <p><strong>在做什么：</strong>保存孩子自己的话，用于复习时提醒当时卡点，鼓励主动思考。不会把这当成对孩子的评判标签。</p>
+      </ParentView>
+
+      <label>AI 辅导记录（可选，先引导→提示→讲解；超纲需标注并征得同意）</label>
+      <textarea v-model="form.aiGuideNote" placeholder="例如：1) 先问孩子考点 2) 提示用哪个公式 3) 讲解步骤（如有超纲拓展请写明并仅在同意后记录）"></textarea>
+      <ParentView title="家长视角：记录 AI 辅导这一步在做什么（重点）">
+        <p><strong>建议流程（产品原则）：</strong>先让孩子自己说思路（引导提问）→ 卡住再给小提示 → 孩子同意后再给步骤讲解。</p>
+        <p><strong>不超纲规则：</strong>默认只用上海初一常见范围讲解。若出现“更好的超纲做法”，应先提示并在你/孩子明确同意后才记录/展示超纲部分，并标注“超纲拓展（非考试要求）”。</p>
+        <p><strong>当前版本说明：</strong>本地 Demo 不自动调用外部 AI；此栏供你们手动记录辅导过程，确保过程可追溯。</p>
+      </ParentView>
+
+      <label>状态</label>
+      <select v-model="form.status">
+        <option value="待巩固">待巩固</option>
+        <option value="已掌握">已掌握</option>
+      </select>
+
+      <div class="toolbar" style="margin-top: 14px;">
+        <button class="btn primary" @click="save">保存</button>
+        <button class="btn" @click="view = 'list'">返回</button>
+      </div>
+    </div>
+
+    <div v-else-if="view === 'detail' && current" class="card">
+      <h2>{{ current.title }}</h2>
+      <p><span class="subject-tag">{{ current.subject }}</span> ｜ 状态：{{ current.status }}</p>
+      <p class="muted">创建：{{ new Date(current.createdAt).toLocaleString('zh-CN') }} ｜ 更新：{{ new Date(current.updatedAt).toLocaleString('zh-CN') }}</p>
+
+      <h3>题目内容/备注</h3>
+      <p style="white-space: pre-wrap;">{{ current.content || '（无）' }}</p>
+      <div v-if="current.images && current.images.length">
+        <h3>试卷照片</h3>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <img v-for="(img, idx) in current.images" :key="idx" :src="img" alt="试卷照片" style="width:160px; height:160px; object-fit:cover; border:1px solid #e5e7eb; border-radius:8px;" />
+        </div>
+      </div>
+
+      <h3>我哪里错了/卡点</h3>
+      <p style="white-space: pre-wrap;">{{ current.mistakeReason || '（无）' }}</p>
+
+      <h3>AI 辅导记录</h3>
+      <p style="white-space: pre-wrap;">{{ current.aiGuideNote || '（无）' }}</p>
+      <ParentView title="家长视角：怎么看这条“AI 辅导记录”">
+        <p><strong>在做什么：</strong>这是你们记录下来的辅导过程（引导/提示/讲解）。建议检查是否有“超纲拓展”标注，以及是否是在你同意后加入的。</p>
+        <p><strong>不超纲原则：</strong>默认应以初一范围为主；出现超纲应明确标注，避免孩子误当考试必会内容。</p>
+      </ParentView>
+
+      <div class="toolbar" style="margin-top: 14px;">
+        <button class="btn" @click="openEdit(current)">编辑</button>
+        <button class="btn danger" @click="removeCurrent(current)">删除</button>
+        <button class="btn" @click="view = 'list'">返回列表</button>
+      </div>
+    </div>
+  </div>
+</template>

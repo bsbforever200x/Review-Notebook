@@ -1,0 +1,11 @@
+{
+  "name": "错题本 Review Notebook",
+  "short_name": "错题本",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4f46e5",
+  "description": "给孩子用的错题本：7大学科、离线可看、支持导出/导入备份跨设备迁移。",
+  "lang": "zh-CN",
+  "icons": []
+}
