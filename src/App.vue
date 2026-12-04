@@ -12,6 +12,14 @@ const questions = ref([])
 const activeId = ref(null)
 const qrDataUrl = ref('')
 const currentUrl = ref('')
+const apiKey = ref(localStorage.getItem('ds_api_key') || '')
+const aiLoading = ref(false)
+const aiResult = ref('')
+
+function saveApiKey() {
+  localStorage.setItem('ds_api_key', apiKey.value.trim())
+  alert('API Key 已保存到本机浏览器（localStorage）')
+}
 
 const networkHint = computed(() => {
   const host = window.location.hostname
@@ -28,6 +36,71 @@ async function makeQr() {
   } catch (e) {
     alert('生成二维码失败：' + (e?.message || e))
   }
+}
+
+function buildAiPrompt(mode) {
+  const subj = form.subject || '未知学科'
+  const allowBeyondGrade1 = ['语文', '数学', '英语', '物理'].includes(subj)
+  const scopeText = allowBeyondGrade1
+    ? '允许知识范围扩展到初中阶段（不限制在初一），但仍应以学科常识为准。'
+    : '默认仅限上海初一（七年级）常见范围，不要超出初一范围。'
+  const base = `你是初一学生（上海）的学习辅导助手。当前学科：${subj}。题目标题：${form.title || '（无）'}。题目内容/备注：${form.content || '（无）'}。学生自述错因：${form.mistakeReason || '（无）'}。`
+  const rules = `规则：${scopeText} 若你认为需要讲解超出上述允许范围的内容，必须先明确警告“这部分内容超出允许范围”，说明超出点，并询问“你是否希望继续了解超出范围的内容？”。在用户未明确同意前，不要输出超出范围的详细讲解。回答使用中文，适合初一学生理解。`
+  let task = ''
+  if (mode === 'guide') task = '请先只做引导：用2-3个问题引导学生自己思考这道题的考点和解题第一步，不要直接给完整答案。'
+  if (mode === 'hint') task = '请给1-2条小提示（指出知识点方向或关键步骤），不要一次给出完整解法。'
+  if (mode === 'solve') task = '请给出分步讲解。若涉及允许范围内内容正常讲解；若必须涉及超出允许范围内容，先警告并征求同意（若你在本次回答中判断需要超出，请按规则先警告并询问）。'
+  return `${base}\n\n${rules}\n\n任务：${task}`
+}
+
+async function askAi(mode) {
+  const key = apiKey.value.trim()
+  if (!key) {
+    alert('请先填写 Deepseek API Key，并点击“保存Key”')
+    return
+  }
+  if (!form.title.trim()) {
+    alert('请先填写题目标题，再使用 AI 辅导')
+    return
+  }
+  aiLoading.value = true
+  aiResult.value = ''
+  try {
+    const prompt = buildAiPrompt(mode)
+    const resp = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`
+      },
+      body: JSON.stringify({
+        model: 'deepseek-chat',
+        messages: [
+          { role: 'user', content: prompt }
+        ],
+        temperature: 0.4
+      })
+    })
+    if (!resp.ok) {
+      const t = await resp.text()
+      throw new Error(`API错误 ${resp.status}: ${t.slice(0, 200)}`)
+    }
+    const data = await resp.json()
+    const content = data?.choices?.[0]?.message?.content || '（无返回内容）'
+    aiResult.value = content
+  } catch (e) {
+    aiResult.value = '调用失败：' + (e?.message || String(e))
+  } finally {
+    aiLoading.value = false
+  }
+}
+
+function appendAiToNote() {
+  if (!aiResult.value) return
+  const prefix = form.aiGuideNote ? '\n\n---\n\n' : ''
+  form.aiGuideNote = (form.aiGuideNote || '') + prefix + `[AI辅导 ${new Date().toLocaleString('zh-CN')}]\n${aiResult.value}`
+  aiResult.value = ''
+  alert('已追加到“AI 辅导记录”字段，记得点击“保存”')
 }
 
 const form = reactive({
@@ -202,7 +275,7 @@ onMounted(refresh)
 
 <template>
   <div class="container">
-    <h1>错题本 Review Notebook</h1>
+    <h1>错题本 Aarron</h1>
     <p class="muted">孩子可独立使用；下方每个关键步骤都有“家长视角（可折叠）”说明。数据保存在本机（离线可看）。</p>
 
     <div class="card" style="margin-bottom: 12px;">
@@ -284,12 +357,33 @@ onMounted(refresh)
         <p><strong>在做什么：</strong>保存孩子自己的话，用于复习时提醒当时卡点，鼓励主动思考。不会把这当成对孩子的评判标签。</p>
       </ParentView>
 
+      <label>AI 辅导（Deepseek，可选）</label>
+      <div class="card" style="background:#f8fafc;">
+        <p class="muted" style="margin-top:0;">说明：语文/数学/英语/物理允许扩展到初中阶段；化学/道法/历史默认仅初一范围。若涉及超出允许范围，AI应先警告并征求同意。</p>
+        <label style="margin-top:6px;">Deepseek API Key（保存在本机浏览器）</label>
+        <input v-model="apiKey" type="password" placeholder="sk-..." />
+        <div class="toolbar" style="margin-top:8px;">
+          <button class="btn" @click="saveApiKey">保存Key</button>
+          <button class="btn" @click="askAi('guide')" :disabled="aiLoading">AI引导提问</button>
+          <button class="btn" @click="askAi('hint')" :disabled="aiLoading">AI小提示</button>
+          <button class="btn" @click="askAi('solve')" :disabled="aiLoading">AI讲解步骤</button>
+        </div>
+        <p v-if="aiLoading" class="muted">AI思考中...</p>
+        <div v-if="aiResult" style="margin-top:10px;">
+          <label>AI返回结果（可手动编辑后追加）</label>
+          <textarea v-model="aiResult" style="min-height:140px;"></textarea>
+          <div class="toolbar" style="margin-top:8px;">
+            <button class="btn primary" @click="appendAiToNote">追加到“AI辅导记录”</button>
+          </div>
+        </div>
+      </div>
+
       <label>AI 辅导记录（可选，先引导→提示→讲解；超纲需标注并征得同意）</label>
       <textarea v-model="form.aiGuideNote" placeholder="例如：1) 先问孩子考点 2) 提示用哪个公式 3) 讲解步骤（如有超纲拓展请写明并仅在同意后记录）"></textarea>
-      <ParentView title="家长视角：记录 AI 辅导这一步在做什么（重点）">
-        <p><strong>建议流程（产品原则）：</strong>先让孩子自己说思路（引导提问）→ 卡住再给小提示 → 孩子同意后再给步骤讲解。</p>
-        <p><strong>不超纲规则：</strong>默认只用上海初一常见范围讲解。若出现“更好的超纲做法”，应先提示并在你/孩子明确同意后才记录/展示超纲部分，并标注“超纲拓展（非考试要求）”。</p>
-        <p><strong>当前版本说明：</strong>本地 Demo 不自动调用外部 AI；此栏供你们手动记录辅导过程，确保过程可追溯。</p>
+      <ParentView title="家长视角：记录/使用 AI 辅导这一步在做什么（重点）">
+        <p><strong>建议流程：</strong>先点“AI引导提问”，让孩子先思考；再“AI小提示”；孩子同意后点“AI讲解步骤”。</p>
+        <p><strong>范围规则：</strong>语文/数学/英语/物理允许扩展到初中阶段；化学/道法/历史默认仅初一。若AI提示涉及超出允许范围，需你明确同意后再继续深入。</p>
+        <p><strong>安全提醒：</strong>API Key 保存在本机浏览器 localStorage，仅用于调用 Deepseek。请勿在公共电脑保存。</p>
       </ParentView>
 
       <label>状态</label>
