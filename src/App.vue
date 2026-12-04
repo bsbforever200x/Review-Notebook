@@ -160,7 +160,7 @@ async function save() {
       mistakeReason: form.mistakeReason.trim(),
       status: form.status,
       aiGuideNote: form.aiGuideNote.trim(),
-      images: form.images || [],
+      images: Array.isArray(form.images) ? form.images.slice() : [],
       createdAt: form.createdAt || now,
       updatedAt: now
     }
