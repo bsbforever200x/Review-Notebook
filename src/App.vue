@@ -53,6 +53,60 @@ function buildAiPrompt(mode) {
   return `${base}\n\n${rules}\n\n任务：${task}`
 }
 
+async function extractTextFromImages() {
+  const key = apiKey.value.trim()
+  if (!key) {
+    alert('请先填写并保存 Deepseek API Key')
+    return
+  }
+  if (!form.images || form.images.length === 0) {
+    alert('请先上传至少一张试卷照片')
+    return
+  }
+  aiLoading.value = true
+  aiResult.value = ''
+  try {
+    const imgDataUrl = form.images[0]
+    const prompt = '请识别这张图片中的试题内容，尽量完整、准确地提取文字（包括题号、题干、选项等）。只输出提取的题目文字，不要额外解释。'
+    const resp = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`
+      },
+      body: JSON.stringify({
+        model: 'deepseek-chat',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: imgDataUrl } }
+            ]
+          }
+        ],
+        temperature: 0.2
+      })
+    })
+    if (!resp.ok) {
+      const t = await resp.text()
+      throw new Error(`API错误 ${resp.status}: ${t.slice(0, 200)}`)
+    }
+    const data = await resp.json()
+    const content = data?.choices?.[0]?.message?.content || ''
+    if (!content.trim()) {
+      alert('未识别到文字内容')
+      return
+    }
+    form.content = content.trim()
+    alert('已将识别结果填入“题目内容/备注”，请检查并修改。')
+  } catch (e) {
+    alert('识别失败：' + (e?.message || String(e)) + '\n提示：若模型不支持图片，请改用文字输入或更换支持视觉的模型。')
+  } finally {
+    aiLoading.value = false
+  }
+}
+
 async function askAi(mode) {
   const key = apiKey.value.trim()
   if (!key) {
@@ -334,57 +388,78 @@ onMounted(refresh)
       <label>题目标题（必填）</label>
       <input v-model="form.title" placeholder="例如：一次函数图像经过点(2,3)求k" />
 
-      <label>题目内容/备注</label>
-      <textarea v-model="form.content" placeholder="可粘贴题干文字，或写拍照后的补充说明"></textarea>
-      <ParentView title="家长视角：录入题目内容这一步 AI/系统在做什么">
-        <p><strong>在做什么：</strong>把你输入的文字保存在本机（离线也能保存）。如果未来接入“图片识别(OCR)”，AI 可能尝试把图中文字转为文本，但识别可能出错，孩子可自行修改。</p>
-        <p><strong>不做什么：</strong>不会擅自上传到陌生服务器（当前版本数据仅在本机；导出文件由你控制）。</p>
-      </ParentView>
-
-      <label>试卷照片（可选，可拍照或从相册选择）</label>
-      <input type="file" accept="image/*" multiple capture="environment" @change="onPickImages" />
-      <p class="muted">提示：图片会保存在本机浏览器中，导出备份(JSON)也会包含图片，文件可能变大。</p>
-      <div v-if="form.images.length" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
-        <div v-for="(img, idx) in form.images" :key="idx" style="position:relative;">
-          <img :src="img" alt="试卷照片" style="width:120px; height:120px; object-fit:cover; border:1px solid #e5e7eb; border-radius:8px;" />
-          <button class="btn danger" style="position:absolute; top:2px; right:2px; padding:2px 6px;" @click="removeImage(idx)">删</button>
+      <details>
+        <summary><strong>题目内容/备注（可选，点击展开）</strong></summary>
+        <div style="margin-top:8px;">
+          <textarea v-model="form.content" placeholder="可粘贴题干文字，或写拍照后的补充说明"></textarea>
+          <ParentView title="家长视角：录入题目内容这一步 AI/系统在做什么">
+            <p><strong>在做什么：</strong>把你输入的文字保存在本机（离线也能保存）。可使用下方“从图片提取文字”辅助录入。</p>
+            <p><strong>不做什么：</strong>不会擅自上传到陌生服务器（当前版本数据仅在本机；导出文件由你控制）。</p>
+          </ParentView>
         </div>
-      </div>
+      </details>
 
-      <label>我哪里错了/卡点（孩子自述，可空）</label>
-      <textarea v-model="form.mistakeReason" placeholder="例如：审题漏看单位 / 公式记反了"></textarea>
-      <ParentView title="家长视角：孩子写错因这一步 AI/系统在做什么">
-        <p><strong>在做什么：</strong>保存孩子自己的话，用于复习时提醒当时卡点，鼓励主动思考。不会把这当成对孩子的评判标签。</p>
-      </ParentView>
-
-      <label>AI 辅导（Deepseek，可选）</label>
-      <div class="card" style="background:#f8fafc;">
-        <p class="muted" style="margin-top:0;">说明：语文/数学/英语/物理允许扩展到初中阶段；化学/道法/历史默认仅初一范围。若涉及超出允许范围，AI应先警告并征求同意。</p>
-        <label style="margin-top:6px;">Deepseek API Key（保存在本机浏览器）</label>
-        <input v-model="apiKey" type="password" placeholder="sk-..." />
-        <div class="toolbar" style="margin-top:8px;">
-          <button class="btn" @click="saveApiKey">保存Key</button>
-          <button class="btn" @click="askAi('guide')" :disabled="aiLoading">AI引导提问</button>
-          <button class="btn" @click="askAi('hint')" :disabled="aiLoading">AI小提示</button>
-          <button class="btn" @click="askAi('solve')" :disabled="aiLoading">AI讲解步骤</button>
-        </div>
-        <p v-if="aiLoading" class="muted">AI思考中...</p>
-        <div v-if="aiResult" style="margin-top:10px;">
-          <label>AI返回结果（可手动编辑后追加）</label>
-          <textarea v-model="aiResult" style="min-height:140px;"></textarea>
+      <details>
+        <summary><strong>试卷照片（可选，点击展开）</strong></summary>
+        <div style="margin-top:8px;">
+          <input type="file" accept="image/*" multiple capture="environment" @change="onPickImages" />
           <div class="toolbar" style="margin-top:8px;">
-            <button class="btn primary" @click="appendAiToNote">追加到“AI辅导记录”</button>
+            <button class="btn" @click="extractTextFromImages" :disabled="aiLoading || !form.images.length">从图片提取文字（AI）</button>
+          </div>
+          <p class="muted">提示：图片会保存在本机浏览器中，导出备份(JSON)也会包含图片，文件可能变大。提取功能需要联网并已填写API Key。</p>
+          <div v-if="form.images.length" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+            <div v-for="(img, idx) in form.images" :key="idx" style="position:relative;">
+              <img :src="img" alt="试卷照片" style="width:120px; height:120px; object-fit:cover; border:1px solid #e5e7eb; border-radius:8px;" />
+              <button class="btn danger" style="position:absolute; top:2px; right:2px; padding:2px 6px;" @click="removeImage(idx)">删</button>
+            </div>
           </div>
         </div>
-      </div>
+      </details>
 
-      <label>AI 辅导记录（可选，先引导→提示→讲解；超纲需标注并征得同意）</label>
-      <textarea v-model="form.aiGuideNote" placeholder="例如：1) 先问孩子考点 2) 提示用哪个公式 3) 讲解步骤（如有超纲拓展请写明并仅在同意后记录）"></textarea>
-      <ParentView title="家长视角：记录/使用 AI 辅导这一步在做什么（重点）">
-        <p><strong>建议流程：</strong>先点“AI引导提问”，让孩子先思考；再“AI小提示”；孩子同意后点“AI讲解步骤”。</p>
-        <p><strong>范围规则：</strong>语文/数学/英语/物理允许扩展到初中阶段；化学/道法/历史默认仅初一。若AI提示涉及超出允许范围，需你明确同意后再继续深入。</p>
-        <p><strong>安全提醒：</strong>API Key 保存在本机浏览器 localStorage，仅用于调用 Deepseek。请勿在公共电脑保存。</p>
-      </ParentView>
+      <details>
+        <summary><strong>我哪里错了/卡点（可选，点击展开）</strong></summary>
+        <div style="margin-top:8px;">
+          <textarea v-model="form.mistakeReason" placeholder="例如：审题漏看单位 / 公式记反了"></textarea>
+          <ParentView title="家长视角：孩子写错因这一步 AI/系统在做什么">
+            <p><strong>在做什么：</strong>保存孩子自己的话，用于复习时提醒当时卡点，鼓励主动思考。不会把这当成对孩子的评判标签。</p>
+          </ParentView>
+        </div>
+      </details>
+
+      <details>
+        <summary><strong>AI 辅导（Deepseek，可选，点击展开）</strong></summary>
+        <div class="card" style="background:#f8fafc; margin-top:8px;">
+          <p class="muted" style="margin-top:0;">说明：语文/数学/英语/物理允许扩展到初中阶段；化学/道法/历史默认仅初一范围。若涉及超出允许范围，AI应先警告并征求同意。</p>
+          <label style="margin-top:6px;">Deepseek API Key（保存在本机浏览器）</label>
+          <input v-model="apiKey" type="password" placeholder="sk-..." />
+          <div class="toolbar" style="margin-top:8px; flex-wrap:wrap;">
+            <button class="btn" @click="saveApiKey">保存Key</button>
+            <button class="btn" @click="askAi('guide')" :disabled="aiLoading">AI引导提问</button>
+            <button class="btn" @click="askAi('hint')" :disabled="aiLoading">AI小提示</button>
+            <button class="btn" @click="askAi('solve')" :disabled="aiLoading">AI讲解步骤</button>
+          </div>
+          <p v-if="aiLoading" class="muted">AI思考中...</p>
+          <div v-if="aiResult" style="margin-top:10px;">
+            <label>AI返回结果（可手动编辑后追加）</label>
+            <textarea v-model="aiResult" style="min-height:140px;"></textarea>
+            <div class="toolbar" style="margin-top:8px;">
+              <button class="btn primary" @click="appendAiToNote">追加到“AI辅导记录”</button>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details>
+        <summary><strong>AI 辅导记录（可选，点击展开）</strong></summary>
+        <div style="margin-top:8px;">
+          <textarea v-model="form.aiGuideNote" placeholder="例如：1) 先问孩子考点 2) 提示用哪个公式 3) 讲解步骤（如有超纲拓展请写明并仅在同意后记录）"></textarea>
+          <ParentView title="家长视角：记录/使用 AI 辅导这一步在做什么（重点）">
+            <p><strong>建议流程：</strong>先点“AI引导提问”，让孩子先思考；再“AI小提示”；孩子同意后点“AI讲解步骤”。</p>
+            <p><strong>范围规则：</strong>语文/数学/英语/物理允许扩展到初中阶段；化学/道法/历史默认仅初一。若AI提示涉及超出允许范围，需你明确同意后再继续深入。</p>
+            <p><strong>安全提醒：</strong>API Key 保存在本机浏览器 localStorage，仅用于调用 Deepseek。请勿在公共电脑保存。</p>
+          </ParentView>
+        </div>
+      </details>
 
       <label>状态</label>
       <select v-model="form.status">
