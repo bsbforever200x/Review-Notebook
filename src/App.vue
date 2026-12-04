@@ -98,19 +98,43 @@ function onPickImages(event) {
   files.forEach(file => {
     const reader = new FileReader()
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        form.images.push(reader.result)
+      const dataUrl = reader.result
+      if (typeof dataUrl !== 'string') {
+        pending -= 1
+        if (pending === 0) event.target.value = ''
+        return
       }
-      pending -= 1
-      if (pending === 0) {
-        event.target.value = ''
+      const img = new Image()
+      img.onload = () => {
+        try {
+          const maxW = 1280
+          const scale = img.width > maxW ? maxW / img.width : 1
+          const w = Math.round(img.width * scale)
+          const h = Math.round(img.height * scale)
+          const canvas = document.createElement('canvas')
+          canvas.width = w
+          canvas.height = h
+          const ctx = canvas.getContext('2d')
+          ctx.drawImage(img, 0, 0, w, h)
+          const compressed = canvas.toDataURL('image/jpeg', 0.72)
+          form.images.push(compressed)
+        } catch (e) {
+          form.images.push(dataUrl)
+        } finally {
+          pending -= 1
+          if (pending === 0) event.target.value = ''
+        }
       }
+      img.onerror = () => {
+        form.images.push(dataUrl)
+        pending -= 1
+        if (pending === 0) event.target.value = ''
+      }
+      img.src = dataUrl
     }
     reader.onerror = () => {
       pending -= 1
-      if (pending === 0) {
-        event.target.value = ''
-      }
+      if (pending === 0) event.target.value = ''
       alert('读取图片失败：' + file.name)
     }
     reader.readAsDataURL(file)
@@ -126,22 +150,26 @@ async function save() {
     alert('请填写题目标题（至少一句话）')
     return
   }
-  const now = Date.now()
-  const payload = {
-    id: form.id || `q_${now}_${Math.random().toString(16).slice(2)}`,
-    subject: form.subject,
-    title: form.title.trim(),
-    content: form.content.trim(),
-    mistakeReason: form.mistakeReason.trim(),
-    status: form.status,
-    aiGuideNote: form.aiGuideNote.trim(),
-    images: form.images || [],
-    createdAt: form.createdAt || now,
-    updatedAt: now
+  try {
+    const now = Date.now()
+    const payload = {
+      id: form.id || `q_${now}_${Math.random().toString(16).slice(2)}`,
+      subject: form.subject,
+      title: form.title.trim(),
+      content: form.content.trim(),
+      mistakeReason: form.mistakeReason.trim(),
+      status: form.status,
+      aiGuideNote: form.aiGuideNote.trim(),
+      images: form.images || [],
+      createdAt: form.createdAt || now,
+      updatedAt: now
+    }
+    await saveQuestion(payload)
+    await refresh()
+    view.value = 'list'
+  } catch (e) {
+    alert('保存失败：' + (e?.message || '可能是图片太大，请减少图片数量或稍后再试'))
   }
-  await saveQuestion(payload)
-  await refresh()
-  view.value = 'list'
 }
 
 async function removeCurrent(item) {
