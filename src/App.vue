@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import QRCode from 'qrcode'
+import { Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel } from 'docx'
 import { listQuestions, saveQuestion, deleteQuestion, exportBackup, importBackup } from './db'
 import ParentView from './components/ParentView.vue'
 
@@ -331,8 +332,89 @@ async function removeCurrent(item) {
   if (view.value === 'detail') view.value = 'list'
 }
 
+function dataUrlToUint8Array(dataUrl) {
+  const parts = dataUrl.split(',')
+  if (parts.length < 2) return null
+  const b64 = parts[1]
+  const binary = atob(b64)
+  const len = binary.length
+  const bytes = new Uint8Array(len)
+  for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+function getImageType(dataUrl) {
+  if (dataUrl.startsWith('data:image/png')) return 'png'
+  if (dataUrl.startsWith('data:image/webp')) return 'jpg'
+  return 'jpg'
+}
+
 async function handleExport() {
   await exportBackup()
+}
+
+async function handleExportWord() {
+  try {
+    const all = await listQuestions()
+    if (!all || all.length === 0) {
+      alert('没有可导出的错题')
+      return
+    }
+    const children = []
+    children.push(new Paragraph({ text: '贤之错题集导出', heading: HeadingLevel.TITLE }))
+    children.push(new Paragraph({ text: `导出时间：${new Date().toLocaleString('zh-CN')}` }))
+    children.push(new Paragraph({ text: ' ' }))
+
+    for (let i = 0; i < all.length; i++) {
+      const q = all[i]
+      children.push(new Paragraph({ text: `${i + 1}. 【${q.subject || '未分类'}】${q.title || '（无标题）'}`, heading: HeadingLevel.HEADING_2 }))
+      children.push(new Paragraph({ children: [new TextRun({ text: `状态：${q.status || '待巩固'}`, bold: true })] }))
+      children.push(new Paragraph({ text: `创建时间：${q.createdAt ? new Date(q.createdAt).toLocaleString('zh-CN') : '—'}` }))
+      children.push(new Paragraph({ text: `更新时间：${q.updatedAt ? new Date(q.updatedAt).toLocaleString('zh-CN') : '—'}` }))
+      children.push(new Paragraph({ text: '题目内容/备注：' }))
+      children.push(new Paragraph({ text: q.content || '（无）' }))
+      children.push(new Paragraph({ text: '我哪里错了/卡点：' }))
+      children.push(new Paragraph({ text: q.mistakeReason || '（无）' }))
+      children.push(new Paragraph({ text: 'AI辅导记录：' }))
+      children.push(new Paragraph({ text: q.aiGuideNote || '（无）' }))
+
+      if (Array.isArray(q.images) && q.images.length > 0) {
+        children.push(new Paragraph({ text: '试卷照片：' }))
+        for (const imgUrl of q.images) {
+          try {
+            const bytes = dataUrlToUint8Array(imgUrl)
+            if (!bytes) continue
+            const type = getImageType(imgUrl)
+            children.push(new Paragraph({
+              children: [
+                new ImageRun({
+                  data: bytes,
+                  transformation: { width: 400, height: 300 },
+                  type: type
+                })
+              ]
+            }))
+          } catch (e) {
+            children.push(new Paragraph({ text: '（该图片导出失败）' }))
+          }
+        }
+      }
+      children.push(new Paragraph({ text: ' ' }))
+    }
+
+    const doc = new Document({ sections: [{ children }] })
+    const blob = await Packer.toBlob(doc)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `贤之错题集-${new Date().toISOString().slice(0, 10)}.docx`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    alert('导出Word失败：' + (e?.message || String(e)))
+  }
 }
 
 async function handleImport(event) {
@@ -363,6 +445,7 @@ onMounted(refresh)
         <button class="btn primary" @click="openNew">+ 新增错题</button>
         <button class="btn" @click="refresh" :disabled="loading">{{ loading ? '刷新中...' : '刷新列表' }}</button>
         <button class="btn" @click="handleExport">导出备份(JSON)</button>
+        <button class="btn" @click="handleExportWord">导出Word</button>
         <label class="btn" style="display:inline-flex; align-items:center; gap:6px;">
           导入备份
           <input type="file" accept="application/json" @change="handleImport" style="display:none;" />
