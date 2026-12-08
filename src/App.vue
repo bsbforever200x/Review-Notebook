@@ -11,6 +11,7 @@ const view = ref('list')
 const loading = ref(false)
 const questions = ref([])
 const activeId = ref(null)
+const selectedIds = ref(new Set())
 const qrDataUrl = ref('')
 const currentUrl = ref('')
 const apiKey = ref(localStorage.getItem('ds_api_key') || '')
@@ -190,9 +191,25 @@ async function refresh() {
   loading.value = true
   try {
     questions.value = await listQuestions()
+    selectedIds.value = new Set()
   } finally {
     loading.value = false
   }
+}
+
+function toggleSelect(id) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+}
+
+function selectAll() {
+  selectedIds.value = new Set(questions.value.map(q => q.id))
+}
+
+function clearSelection() {
+  selectedIds.value = new Set()
 }
 
 function openNew() {
@@ -353,65 +370,98 @@ async function handleExport() {
   await exportBackup()
 }
 
+async function exportWordFromList(listToExport) {
+  if (!listToExport || listToExport.length === 0) {
+    alert('没有可导出的错题')
+    return
+  }
+  const children = []
+  children.push(new Paragraph({ text: '贤之错题集导出', heading: HeadingLevel.TITLE }))
+  children.push(new Paragraph({ text: `导出时间：${new Date().toLocaleString('zh-CN')}` }))
+  children.push(new Paragraph({ text: `本次导出数量：${listToExport.length}` }))
+  children.push(new Paragraph({ text: ' ' }))
+
+  for (let i = 0; i < listToExport.length; i++) {
+    const q = listToExport[i]
+    children.push(new Paragraph({ text: `${i + 1}. 【${q.subject || '未分类'}】${q.title || '（无标题）'}`, heading: HeadingLevel.HEADING_2 }))
+    children.push(new Paragraph({ children: [new TextRun({ text: `状态：${q.status || '待巩固'}`, bold: true })] }))
+    children.push(new Paragraph({ text: `导出次数：${q.exportCount || 0}` }))
+    children.push(new Paragraph({ text: `创建时间：${q.createdAt ? new Date(q.createdAt).toLocaleString('zh-CN') : '—'}` }))
+    children.push(new Paragraph({ text: `更新时间：${q.updatedAt ? new Date(q.updatedAt).toLocaleString('zh-CN') : '—'}` }))
+    children.push(new Paragraph({ text: '题目内容/备注：' }))
+    children.push(new Paragraph({ text: q.content || '（无）' }))
+    children.push(new Paragraph({ text: '我哪里错了/卡点：' }))
+    children.push(new Paragraph({ text: q.mistakeReason || '（无）' }))
+    children.push(new Paragraph({ text: 'AI辅导记录：' }))
+    children.push(new Paragraph({ text: q.aiGuideNote || '（无）' }))
+
+    if (Array.isArray(q.images) && q.images.length > 0) {
+      children.push(new Paragraph({ text: '试卷照片：' }))
+      for (const imgUrl of q.images) {
+        try {
+          const bytes = dataUrlToUint8Array(imgUrl)
+          if (!bytes) continue
+          const type = getImageType(imgUrl)
+          children.push(new Paragraph({
+            children: [
+              new ImageRun({
+                data: bytes,
+                transformation: { width: 400, height: 300 },
+                type: type
+              })
+            ]
+          }))
+        } catch (e) {
+          children.push(new Paragraph({ text: '（该图片导出失败）' }))
+        }
+      }
+    }
+    children.push(new Paragraph({ text: ' ' }))
+  }
+
+  const doc = new Document({ sections: [{ children }] })
+  const blob = await Packer.toBlob(doc)
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `贤之错题集-${new Date().toISOString().slice(0, 10)}.docx`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
 async function handleExportWord() {
   try {
     const all = await listQuestions()
-    if (!all || all.length === 0) {
-      alert('没有可导出的错题')
+    await exportWordFromList(all)
+    for (const q of all) {
+      const next = { ...q, exportCount: (q.exportCount || 0) + 1, updatedAt: q.updatedAt || Date.now() }
+      await saveQuestion(next)
+    }
+    await refresh()
+  } catch (e) {
+    alert('导出Word失败：' + (e?.message || String(e)))
+  }
+}
+
+async function handleExportSelectedWord() {
+  try {
+    const selected = questions.value.filter(q => selectedIds.value.has(q.id))
+    if (selected.length === 0) {
+      alert('请先勾选要导出的错题')
       return
     }
-    const children = []
-    children.push(new Paragraph({ text: '贤之错题集导出', heading: HeadingLevel.TITLE }))
-    children.push(new Paragraph({ text: `导出时间：${new Date().toLocaleString('zh-CN')}` }))
-    children.push(new Paragraph({ text: ' ' }))
-
-    for (let i = 0; i < all.length; i++) {
-      const q = all[i]
-      children.push(new Paragraph({ text: `${i + 1}. 【${q.subject || '未分类'}】${q.title || '（无标题）'}`, heading: HeadingLevel.HEADING_2 }))
-      children.push(new Paragraph({ children: [new TextRun({ text: `状态：${q.status || '待巩固'}`, bold: true })] }))
-      children.push(new Paragraph({ text: `创建时间：${q.createdAt ? new Date(q.createdAt).toLocaleString('zh-CN') : '—'}` }))
-      children.push(new Paragraph({ text: `更新时间：${q.updatedAt ? new Date(q.updatedAt).toLocaleString('zh-CN') : '—'}` }))
-      children.push(new Paragraph({ text: '题目内容/备注：' }))
-      children.push(new Paragraph({ text: q.content || '（无）' }))
-      children.push(new Paragraph({ text: '我哪里错了/卡点：' }))
-      children.push(new Paragraph({ text: q.mistakeReason || '（无）' }))
-      children.push(new Paragraph({ text: 'AI辅导记录：' }))
-      children.push(new Paragraph({ text: q.aiGuideNote || '（无）' }))
-
-      if (Array.isArray(q.images) && q.images.length > 0) {
-        children.push(new Paragraph({ text: '试卷照片：' }))
-        for (const imgUrl of q.images) {
-          try {
-            const bytes = dataUrlToUint8Array(imgUrl)
-            if (!bytes) continue
-            const type = getImageType(imgUrl)
-            children.push(new Paragraph({
-              children: [
-                new ImageRun({
-                  data: bytes,
-                  transformation: { width: 400, height: 300 },
-                  type: type
-                })
-              ]
-            }))
-          } catch (e) {
-            children.push(new Paragraph({ text: '（该图片导出失败）' }))
-          }
-        }
-      }
-      children.push(new Paragraph({ text: ' ' }))
+    await exportWordFromList(selected)
+    for (const q of selected) {
+      const fresh = await (async () => {
+        const all = await listQuestions()
+        return all.find(x => x.id === q.id) || q
+      })()
+      const next = { ...fresh, exportCount: (fresh.exportCount || 0) + 1, updatedAt: Date.now() }
+      await saveQuestion(next)
     }
-
-    const doc = new Document({ sections: [{ children }] })
-    const blob = await Packer.toBlob(doc)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `贤之错题集-${new Date().toISOString().slice(0, 10)}.docx`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    URL.revokeObjectURL(url)
+    await refresh()
   } catch (e) {
     alert('导出Word失败：' + (e?.message || String(e)))
   }
@@ -445,7 +495,10 @@ onMounted(refresh)
         <button class="btn primary" @click="openNew">+ 新增错题</button>
         <button class="btn" @click="refresh" :disabled="loading">{{ loading ? '刷新中...' : '刷新列表' }}</button>
         <button class="btn" @click="handleExport">导出备份(JSON)</button>
-        <button class="btn" @click="handleExportWord">导出Word</button>
+        <button class="btn" @click="handleExportWord">导出全部Word</button>
+        <button class="btn" @click="handleExportSelectedWord">导出选中Word</button>
+        <button class="btn" @click="selectAll">全选</button>
+        <button class="btn" @click="clearSelection">取消选择</button>
         <label class="btn" style="display:inline-flex; align-items:center; gap:6px;">
           导入备份
           <input type="file" accept="application/json" @change="handleImport" style="display:none;" />
@@ -469,9 +522,12 @@ onMounted(refresh)
         <p>还没有错题，点“+ 新增错题”开始记录。</p>
       </div>
       <div class="card list-item" v-for="item in questions" :key="item.id">
-        <div>
-          <div><span class="subject-tag">{{ item.subject }}</span> <strong>{{ item.title }}</strong></div>
-          <p class="muted" style="margin: 6px 0 0;">状态：{{ item.status }} ｜ 更新：{{ new Date(item.updatedAt).toLocaleString('zh-CN') }}</p>
+        <div style="display:flex; gap:10px; align-items:flex-start;">
+          <input type="checkbox" :checked="selectedIds.has(item.id)" @change="toggleSelect(item.id)" style="margin-top:4px; width:auto;" />
+          <div>
+            <div><span class="subject-tag">{{ item.subject }}</span> <strong>{{ item.title }}</strong></div>
+            <p class="muted" style="margin: 6px 0 0;">状态：{{ item.status }} ｜ 导出次数：{{ item.exportCount || 0 }} ｜ 更新：{{ new Date(item.updatedAt).toLocaleString('zh-CN') }}</p>
+          </div>
         </div>
         <div class="toolbar">
           <button class="btn" @click="openDetail(item)">查看</button>
@@ -609,7 +665,7 @@ onMounted(refresh)
     <div v-else-if="view === 'detail' && current" class="card">
       <h2>{{ current.title }}</h2>
       <p><span class="subject-tag">{{ current.subject }}</span> ｜ 状态：{{ current.status }}</p>
-      <p class="muted">创建：{{ new Date(current.createdAt).toLocaleString('zh-CN') }} ｜ 更新：{{ new Date(current.updatedAt).toLocaleString('zh-CN') }}</p>
+      <p class="muted">创建：{{ new Date(current.createdAt).toLocaleString('zh-CN') }} ｜ 更新：{{ new Date(current.updatedAt).toLocaleString('zh-CN') }} ｜ 导出次数：{{ current.exportCount || 0 }}</p>
 
       <h3>题目内容/备注</h3>
       <p style="white-space: pre-wrap;">{{ current.content || '（无）' }}</p>
