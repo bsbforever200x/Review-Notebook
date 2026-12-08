@@ -12,6 +12,7 @@ const loading = ref(false)
 const questions = ref([])
 const activeId = ref(null)
 const selectedIds = ref(new Set())
+const filterSubject = ref('全部')
 const qrDataUrl = ref('')
 const currentUrl = ref('')
 const apiKey = ref(localStorage.getItem('ds_api_key') || '')
@@ -173,6 +174,10 @@ const form = reactive({
 })
 
 const current = computed(() => questions.value.find(q => q.id === activeId.value) || null)
+const filteredQuestions = computed(() => {
+  if (filterSubject.value === '全部') return questions.value
+  return questions.value.filter(q => q.subject === filterSubject.value)
+})
 
 function resetForm() {
   form.id = ''
@@ -526,22 +531,34 @@ onMounted(refresh)
       </details>
     </div>
 
-    <div v-if="view === 'list'" class="grid">
-      <div class="card" v-if="questions.length === 0">
-        <p>还没有错题，点“+ 新增错题”开始记录。</p>
+    <div v-if="view === 'list'">
+      <div class="card" style="margin-bottom: 12px;">
+        <label style="margin-top:0;">按学科筛选</label>
+        <select v-model="filterSubject">
+          <option value="全部">全部学科</option>
+          <option v-for="s in SUBJECTS" :key="s" :value="s">{{ s }}</option>
+        </select>
       </div>
-      <div class="card list-item" v-for="item in questions" :key="item.id">
-        <div style="display:flex; gap:10px; align-items:flex-start;">
-          <input type="checkbox" :checked="selectedIds.has(item.id)" @change="toggleSelect(item.id)" style="margin-top:4px; width:auto;" />
-          <div>
-            <div><span class="subject-tag">{{ item.subject }}</span> <strong>{{ item.title }}</strong></div>
-            <p class="muted" style="margin: 6px 0 0;">状态：{{ item.status }} ｜ 导出次数：{{ item.exportCount || 0 }} ｜ 更新：{{ new Date(item.updatedAt).toLocaleString('zh-CN') }}</p>
-          </div>
+      <div class="grid">
+        <div class="card" v-if="questions.length === 0">
+          <p>还没有错题，点“+ 新增错题”开始记录。</p>
         </div>
-        <div class="toolbar">
-          <button class="btn" @click="openDetail(item)">查看</button>
-          <button class="btn" @click="openEdit(item)">编辑</button>
-          <button class="btn danger" @click="removeCurrent(item)">删除</button>
+        <div class="card" v-if="questions.length > 0 && filteredQuestions.length === 0">
+          <p>当前学科下没有错题。</p>
+        </div>
+        <div class="card list-item" v-for="item in filteredQuestions" :key="item.id">
+          <div style="display:flex; gap:10px; align-items:flex-start;">
+            <input type="checkbox" :checked="selectedIds.has(item.id)" @change="toggleSelect(item.id)" style="margin-top:4px; width:auto;" />
+            <div>
+              <div><span class="subject-tag">{{ item.subject }}</span> <strong>{{ item.title }}</strong></div>
+              <p class="muted" style="margin: 6px 0 0;">状态：{{ item.status }} ｜ 导出次数：{{ item.exportCount || 0 }} ｜ 更新：{{ new Date(item.updatedAt).toLocaleString('zh-CN') }}</p>
+            </div>
+          </div>
+          <div class="toolbar">
+            <button class="btn" @click="openDetail(item)">查看</button>
+            <button class="btn" @click="openEdit(item)">编辑</button>
+            <button class="btn danger" @click="removeCurrent(item)">删除</button>
+          </div>
         </div>
       </div>
     </div>
