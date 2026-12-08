@@ -228,7 +228,7 @@ function toggleSelect(id) {
 }
 
 function selectAll() {
-  selectedIds.value = new Set(questions.value.map(q => q.id))
+  selectedIds.value = new Set(filteredQuestions.value.map(q => q.id))
 }
 
 function clearSelection() {
