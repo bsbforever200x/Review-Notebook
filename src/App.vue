@@ -218,54 +218,79 @@ function openDetail(item) {
   view.value = 'detail'
 }
 
-function onPickImages(event) {
+const editingImage = ref('')
+const editingRotation = ref(0)
+const pendingFileInput = ref(null)
+
+function openEditorFromDataUrl(dataUrl) {
+  editingImage.value = dataUrl
+  editingRotation.value = 0
+}
+
+function onPickImages(event, fromCamera = false) {
   const files = Array.from(event.target.files || [])
   if (files.length === 0) return
-  let pending = files.length
-  files.forEach(file => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      const dataUrl = reader.result
-      if (typeof dataUrl !== 'string') {
-        pending -= 1
-        if (pending === 0) event.target.value = ''
-        return
-      }
-      const img = new Image()
-      img.onload = () => {
-        try {
-          const maxW = 1280
-          const scale = img.width > maxW ? maxW / img.width : 1
-          const w = Math.round(img.width * scale)
-          const h = Math.round(img.height * scale)
-          const canvas = document.createElement('canvas')
-          canvas.width = w
-          canvas.height = h
-          const ctx = canvas.getContext('2d')
-          ctx.drawImage(img, 0, 0, w, h)
-          const compressed = canvas.toDataURL('image/jpeg', 0.72)
-          form.images.push(compressed)
-        } catch (e) {
-          form.images.push(dataUrl)
-        } finally {
-          pending -= 1
-          if (pending === 0) event.target.value = ''
-        }
-      }
-      img.onerror = () => {
-        form.images.push(dataUrl)
-        pending -= 1
-        if (pending === 0) event.target.value = ''
-      }
-      img.src = dataUrl
+  pendingFileInput.value = event.target
+  const file = files[0]
+  const reader = new FileReader()
+  reader.onload = () => {
+    const dataUrl = reader.result
+    if (typeof dataUrl === 'string') {
+      openEditorFromDataUrl(dataUrl)
     }
-    reader.onerror = () => {
-      pending -= 1
-      if (pending === 0) event.target.value = ''
-      alert('读取图片失败：' + file.name)
+    event.target.value = ''
+  }
+  reader.onerror = () => {
+    alert('读取图片失败：' + file.name)
+    event.target.value = ''
+  }
+  reader.readAsDataURL(file)
+}
+
+function rotateEditing(deg) {
+  editingRotation.value = (editingRotation.value + deg + 360) % 360
+}
+
+function cancelEditing() {
+  editingImage.value = ''
+  editingRotation.value = 0
+}
+
+function confirmEditing() {
+  if (!editingImage.value) return
+  const img = new Image()
+  img.onload = () => {
+    try {
+      const rot = editingRotation.value
+      const swap = rot === 90 || rot === 270
+      const srcW = img.width
+      const srcH = img.height
+      const outW0 = swap ? srcH : srcW
+      const outH0 = swap ? srcW : srcH
+      const maxW = 1280
+      const scale = outW0 > maxW ? maxW / outW0 : 1
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(outW0 * scale)
+      canvas.height = Math.round(outH0 * scale)
+      const ctx = canvas.getContext('2d')
+      ctx.translate(canvas.width / 2, canvas.height / 2)
+      ctx.rotate((rot * Math.PI) / 180)
+      const drawW = Math.round(srcW * scale)
+      const drawH = Math.round(srcH * scale)
+      ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH)
+      const compressed = canvas.toDataURL('image/jpeg', 0.72)
+      form.images.push(compressed)
+    } catch (e) {
+      form.images.push(editingImage.value)
+    } finally {
+      cancelEditing()
     }
-    reader.readAsDataURL(file)
-  })
+  }
+  img.onerror = () => {
+    form.images.push(editingImage.value)
+    cancelEditing()
+  }
+  img.src = editingImage.value
 }
 
 function removeImage(idx) {
@@ -402,11 +427,18 @@ onMounted(refresh)
       <details>
         <summary><strong>试卷照片（可选，点击展开）</strong></summary>
         <div style="margin-top:8px;">
-          <input type="file" accept="image/*" multiple capture="environment" @change="onPickImages" />
-          <div class="toolbar" style="margin-top:8px;">
+          <div class="toolbar" style="flex-wrap:wrap;">
+            <label class="btn" style="display:inline-flex; align-items:center; gap:6px;">
+              拍照
+              <input type="file" accept="image/*" capture="environment" @change="(e)=>onPickImages(e,true)" style="display:none;" />
+            </label>
+            <label class="btn" style="display:inline-flex; align-items:center; gap:6px;">
+              从相册选择
+              <input type="file" accept="image/*" @change="(e)=>onPickImages(e,false)" style="display:none;" />
+            </label>
             <button class="btn" @click="extractTextFromImages" :disabled="aiLoading || !form.images.length">从图片提取文字（AI）</button>
           </div>
-          <p class="muted">提示：图片会保存在本机浏览器中，导出备份(JSON)也会包含图片，文件可能变大。提取功能需要联网并已填写API Key。</p>
+          <p class="muted">提示：选择/拍照后可旋转编辑，再确认添加。图片保存在本机，导出备份(JSON)也会包含图片，文件可能变大。提取文字需要联网并已填写API Key。</p>
           <div v-if="form.images.length" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
             <div v-for="(img, idx) in form.images" :key="idx" style="position:relative;">
               <img :src="img" alt="试卷照片" style="width:120px; height:120px; object-fit:cover; border:1px solid #e5e7eb; border-radius:8px;" />
@@ -415,6 +447,24 @@ onMounted(refresh)
           </div>
         </div>
       </details>
+
+      <div v-if="editingImage" style="position:fixed; inset:0; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:9999; padding:12px;">
+        <div class="card" style="width:min(720px,100%); max-height:90vh; overflow:auto;">
+          <h3 style="margin-top:0;">编辑照片</h3>
+          <p class="muted">可旋转后点击“确定添加”。</p>
+          <div style="display:flex; justify-content:center; background:#f1f5f9; border-radius:8px; padding:8px;">
+            <img :src="editingImage" :style="{ transform: 'rotate(' + editingRotation + 'deg)', maxWidth: '100%', maxHeight: '60vh', objectFit: 'contain' }" alt="待编辑照片" />
+          </div>
+          <div class="toolbar" style="margin-top:12px;">
+            <button class="btn" @click="rotateEditing(-90)">向左旋转90°</button>
+            <button class="btn" @click="rotateEditing(90)">向右旋转90°</button>
+          </div>
+          <div class="toolbar" style="margin-top:12px;">
+            <button class="btn primary" @click="confirmEditing">确定添加</button>
+            <button class="btn" @click="cancelEditing">取消</button>
+          </div>
+        </div>
+      </div>
 
       <details>
         <summary><strong>我哪里错了/卡点（可选，点击展开）</strong></summary>
