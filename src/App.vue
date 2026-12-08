@@ -13,6 +13,8 @@ const questions = ref([])
 const activeId = ref(null)
 const selectedIds = ref(new Set())
 const filterSubject = ref('全部')
+const filterStatus = ref('全部')
+const sortBy = ref('updatedDesc')
 const qrDataUrl = ref('')
 const currentUrl = ref('')
 const apiKey = ref(localStorage.getItem('ds_api_key') || '')
@@ -175,8 +177,24 @@ const form = reactive({
 
 const current = computed(() => questions.value.find(q => q.id === activeId.value) || null)
 const filteredQuestions = computed(() => {
-  if (filterSubject.value === '全部') return questions.value
-  return questions.value.filter(q => q.subject === filterSubject.value)
+  let list = questions.value
+  if (filterSubject.value !== '全部') {
+    list = list.filter(q => q.subject === filterSubject.value)
+  }
+  if (filterStatus.value !== '全部') {
+    list = list.filter(q => (q.status || '待巩固') === filterStatus.value)
+  }
+  const arr = [...list]
+  if (sortBy.value === 'updatedDesc') {
+    arr.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  } else if (sortBy.value === 'updatedAsc') {
+    arr.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0))
+  } else if (sortBy.value === 'exportDesc') {
+    arr.sort((a, b) => (b.exportCount || 0) - (a.exportCount || 0))
+  } else if (sortBy.value === 'exportAsc') {
+    arr.sort((a, b) => (a.exportCount || 0) - (b.exportCount || 0))
+  }
+  return arr
 })
 
 function resetForm() {
@@ -533,11 +551,32 @@ onMounted(refresh)
 
     <div v-if="view === 'list'">
       <div class="card" style="margin-bottom: 12px;">
-        <label style="margin-top:0;">按学科筛选</label>
-        <select v-model="filterSubject">
-          <option value="全部">全部学科</option>
-          <option v-for="s in SUBJECTS" :key="s" :value="s">{{ s }}</option>
-        </select>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;">
+          <div>
+            <label style="margin-top:0;">按学科筛选</label>
+            <select v-model="filterSubject">
+              <option value="全部">全部学科</option>
+              <option v-for="s in SUBJECTS" :key="s" :value="s">{{ s }}</option>
+            </select>
+          </div>
+          <div>
+            <label style="margin-top:0;">按状态筛选</label>
+            <select v-model="filterStatus">
+              <option value="全部">全部状态</option>
+              <option value="待巩固">待巩固</option>
+              <option value="已掌握">已掌握</option>
+            </select>
+          </div>
+          <div>
+            <label style="margin-top:0;">排序</label>
+            <select v-model="sortBy">
+              <option value="updatedDesc">更新时间（新到旧）</option>
+              <option value="updatedAsc">更新时间（旧到新）</option>
+              <option value="exportDesc">导出次数（多到少）</option>
+              <option value="exportAsc">导出次数（少到多）</option>
+            </select>
+          </div>
+        </div>
       </div>
       <div class="grid">
         <div class="card" v-if="questions.length === 0">
