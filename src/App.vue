@@ -494,15 +494,6 @@ onMounted(refresh)
       <div class="toolbar">
         <button class="btn primary" @click="openNew">+ 新增错题</button>
         <button class="btn" @click="refresh" :disabled="loading">{{ loading ? '刷新中...' : '刷新列表' }}</button>
-        <button class="btn" @click="handleExport">导出备份(JSON)</button>
-        <button class="btn" @click="handleExportWord">导出全部Word</button>
-        <button class="btn" @click="handleExportSelectedWord">导出选中Word</button>
-        <button class="btn" @click="selectAll">全选</button>
-        <button class="btn" @click="clearSelection">取消选择</button>
-        <label class="btn" style="display:inline-flex; align-items:center; gap:6px;">
-          导入备份
-          <input type="file" accept="application/json" @change="handleImport" style="display:none;" />
-        </label>
         <button class="btn" @click="makeQr">生成局域网访问二维码</button>
       </div>
       <div v-if="qrDataUrl" style="margin-top: 12px;">
@@ -510,11 +501,29 @@ onMounted(refresh)
         <img :src="qrDataUrl" alt="局域网访问二维码" style="width: 220px; height: 220px; border: 1px solid #e5e7eb; border-radius: 8px;" />
         <p class="muted" style="margin: 6px 0 0;">用手机/iPad 扫码打开（需与电脑同一 Wi‑Fi，且地址为局域网 IP）。</p>
       </div>
-      <ParentView title="家长视角：这一步“导出/导入备份”在做什么（不用你懂题也能看懂）">
-        <p><strong>AI/系统在做什么：</strong>“导出备份”把当前设备里保存的错题打包成一个 JSON 文件，你可以手动传到 iPad/电脑再“导入备份”，实现跨设备迁移（这是当前过渡方案）。</p>
-        <p><strong>不会做什么：</strong>不会自动上传到云端、不会偷偷分享给别人。文件由你自行保存和传输。</p>
-        <p><strong>边界提醒：</strong>这是手动操作，不是“自动实时同步”。若两台设备都改过同一条，导入时可能覆盖较旧内容，请以你确认的版本为准。</p>
-      </ParentView>
+
+      <details style="margin-top: 12px;">
+        <summary><strong>导出 / 导入 / 打印（Word）</strong></summary>
+        <div style="margin-top: 10px;">
+          <div class="toolbar" style="flex-wrap: wrap;">
+            <button class="btn" @click="handleExport">导出备份(JSON)</button>
+            <label class="btn" style="display:inline-flex; align-items:center; gap:6px;">
+              导入备份
+              <input type="file" accept="application/json" @change="handleImport" style="display:none;" />
+            </label>
+            <button class="btn" @click="handleExportWord">导出全部Word</button>
+            <button class="btn" @click="handleExportSelectedWord">导出选中Word</button>
+            <button class="btn" @click="selectAll">全选</button>
+            <button class="btn" @click="clearSelection">取消选择</button>
+          </div>
+          <p class="muted" style="margin: 8px 0 0;">提示：先在列表勾选错题，再“导出选中Word”；导出后会增加对应题目的“导出次数”。</p>
+          <ParentView title="家长视角：这一步“导出/导入备份”在做什么（不用你懂题也能看懂）">
+            <p><strong>AI/系统在做什么：</strong>“导出备份”把当前设备里保存的错题打包成一个 JSON 文件，你可以手动传到 iPad/电脑再“导入备份”，实现跨设备迁移（这是当前过渡方案）。</p>
+            <p><strong>不会做什么：</strong>不会自动上传到云端、不会偷偷分享给别人。文件由你自行保存和传输。</p>
+            <p><strong>边界提醒：</strong>这是手动操作，不是“自动实时同步”。若两台设备都改过同一条，导入时可能覆盖较旧内容，请以你确认的版本为准。</p>
+          </ParentView>
+        </div>
+      </details>
     </div>
 
     <div v-if="view === 'list'" class="grid">
