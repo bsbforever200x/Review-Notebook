@@ -15,6 +15,10 @@ const selectedIds = ref(new Set())
 const filterSubject = ref('全部')
 const filterStatus = ref('全部')
 const sortBy = ref('updatedDesc')
+const exportIncludeContent = ref(true)
+const exportIncludeMistake = ref(true)
+const exportIncludeAi = ref(true)
+const exportIncludeImages = ref(true)
 const qrDataUrl = ref('')
 const currentUrl = ref('')
 const apiKey = ref(localStorage.getItem('ds_api_key') || '')
@@ -412,14 +416,19 @@ async function exportWordFromList(listToExport) {
     children.push(new Paragraph({ text: `导出次数：${q.exportCount || 0}` }))
     children.push(new Paragraph({ text: `创建时间：${q.createdAt ? new Date(q.createdAt).toLocaleString('zh-CN') : '—'}` }))
     children.push(new Paragraph({ text: `更新时间：${q.updatedAt ? new Date(q.updatedAt).toLocaleString('zh-CN') : '—'}` }))
-    children.push(new Paragraph({ text: '题目内容/备注：' }))
-    children.push(new Paragraph({ text: q.content || '（无）' }))
-    children.push(new Paragraph({ text: '我哪里错了/卡点：' }))
-    children.push(new Paragraph({ text: q.mistakeReason || '（无）' }))
-    children.push(new Paragraph({ text: 'AI辅导记录：' }))
-    children.push(new Paragraph({ text: q.aiGuideNote || '（无）' }))
-
-    if (Array.isArray(q.images) && q.images.length > 0) {
+    if (exportIncludeContent.value) {
+      children.push(new Paragraph({ text: '题目内容/备注：' }))
+      children.push(new Paragraph({ text: q.content || '（无）' }))
+    }
+    if (exportIncludeMistake.value) {
+      children.push(new Paragraph({ text: '我哪里错了/卡点：' }))
+      children.push(new Paragraph({ text: q.mistakeReason || '（无）' }))
+    }
+    if (exportIncludeAi.value) {
+      children.push(new Paragraph({ text: 'AI辅导记录：' }))
+      children.push(new Paragraph({ text: q.aiGuideNote || '（无）' }))
+    }
+    if (exportIncludeImages.value && Array.isArray(q.images) && q.images.length > 0) {
       children.push(new Paragraph({ text: '试卷照片：' }))
       for (const imgUrl of q.images) {
         try {
@@ -529,6 +538,13 @@ onMounted(refresh)
       <details style="margin-top: 12px;">
         <summary><strong>导出 / 导入 / 打印（Word）</strong></summary>
         <div style="margin-top: 10px;">
+          <div style="margin-bottom:8px;">
+            <div class="muted" style="margin-bottom:4px;"><strong>Word 导出内容（每题可选）：</strong></div>
+            <label style="display:inline-flex; align-items:center; gap:6px; margin-right:12px;"><input type="checkbox" v-model="exportIncludeContent" style="width:auto;" /> 题目内容/备注</label>
+            <label style="display:inline-flex; align-items:center; gap:6px; margin-right:12px;"><input type="checkbox" v-model="exportIncludeMistake" style="width:auto;" /> 我哪里错了/卡点</label>
+            <label style="display:inline-flex; align-items:center; gap:6px; margin-right:12px;"><input type="checkbox" v-model="exportIncludeAi" style="width:auto;" /> AI辅导记录</label>
+            <label style="display:inline-flex; align-items:center; gap:6px;"><input type="checkbox" v-model="exportIncludeImages" style="width:auto;" /> 试卷照片</label>
+          </div>
           <div class="toolbar" style="flex-wrap: wrap;">
             <button class="btn" @click="handleExport">导出备份(JSON)</button>
             <label class="btn" style="display:inline-flex; align-items:center; gap:6px;">
@@ -540,7 +556,7 @@ onMounted(refresh)
             <button class="btn" @click="selectAll">全选</button>
             <button class="btn" @click="clearSelection">取消选择</button>
           </div>
-          <p class="muted" style="margin: 8px 0 0;">提示：先在列表勾选错题，再“导出选中Word”；导出后会增加对应题目的“导出次数”。</p>
+          <p class="muted" style="margin: 8px 0 0;">提示：先在列表勾选错题，再“导出选中Word”；导出后会增加对应题目的“导出次数”。导出的 Word 会按上面勾选项包含内容。</p>
           <ParentView title="家长视角：这一步“导出/导入备份”在做什么（不用你懂题也能看懂）">
             <p><strong>AI/系统在做什么：</strong>“导出备份”把当前设备里保存的错题打包成一个 JSON 文件，你可以手动传到 iPad/电脑再“导入备份”，实现跨设备迁移（这是当前过渡方案）。</p>
             <p><strong>不会做什么：</strong>不会自动上传到云端、不会偷偷分享给别人。文件由你自行保存和传输。</p>
