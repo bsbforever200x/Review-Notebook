@@ -262,6 +262,7 @@ function openDetail(item) {
 const editingImage = ref('')
 const editingRotation = ref(0)
 const pendingFileInput = ref(null)
+const previewImage = ref('')
 
 function openEditorFromDataUrl(dataUrl) {
   editingImage.value = dataUrl
@@ -645,7 +646,7 @@ onMounted(refresh)
           <p class="muted">提示：选择/拍照后可旋转编辑，再确认添加。图片保存在本机，导出备份(JSON)也会包含图片，文件可能变大。提取文字需要联网并已填写API Key。</p>
           <div v-if="form.images.length" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
             <div v-for="(img, idx) in form.images" :key="idx" style="position:relative;">
-              <img :src="img" alt="试卷照片" style="width:120px; height:120px; object-fit:cover; border:1px solid #e5e7eb; border-radius:8px;" />
+              <img :src="img" alt="试卷照片" style="width:120px; height:120px; object-fit:cover; border:1px solid #e5e7eb; border-radius:8px; cursor:pointer;" @click="previewImage = img" />
               <button class="btn danger" style="position:absolute; top:2px; right:2px; padding:2px 6px;" @click="removeImage(idx)">删</button>
             </div>
           </div>
@@ -667,6 +668,13 @@ onMounted(refresh)
             <button class="btn primary" @click="confirmEditing">确定添加</button>
             <button class="btn" @click="cancelEditing">取消</button>
           </div>
+        </div>
+      </div>
+
+      <div v-if="previewImage" style="position:fixed; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:10000; padding:12px;" @click.self="previewImage = ''">
+        <div style="position:relative; max-width:95vw; max-height:95vh;">
+          <button class="btn" style="position:absolute; top:-10px; right:-10px; z-index:1;" @click="previewImage = ''">关闭</button>
+          <img :src="previewImage" alt="预览图片" style="max-width:95vw; max-height:90vh; object-fit:contain; background:#fff; border-radius:8px;" @click="previewImage = ''" />
         </div>
       </div>
 
@@ -737,7 +745,7 @@ onMounted(refresh)
       <div v-if="current.images && current.images.length">
         <h3>试卷照片</h3>
         <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          <img v-for="(img, idx) in current.images" :key="idx" :src="img" alt="试卷照片" style="width:160px; height:160px; object-fit:cover; border:1px solid #e5e7eb; border-radius:8px;" />
+          <img v-for="(img, idx) in current.images" :key="idx" :src="img" alt="试卷照片" style="width:160px; height:160px; object-fit:cover; border:1px solid #e5e7eb; border-radius:8px; cursor:pointer;" @click="previewImage = img" />
         </div>
       </div>
 
