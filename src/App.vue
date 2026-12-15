@@ -174,6 +174,7 @@ const form = reactive({
   content: '',
   mistakeReason: '',
   status: '待巩固',
+  questionType: '小题',
   aiGuideNote: '',
   images: [],
   createdAt: 0,
@@ -209,6 +210,7 @@ function resetForm() {
   form.content = ''
   form.mistakeReason = ''
   form.status = '待巩固'
+  form.questionType = '小题'
   form.aiGuideNote = ''
   form.images = []
   form.createdAt = 0
@@ -252,6 +254,7 @@ function openEdit(item) {
   form.content = item.content || ''
   form.mistakeReason = item.mistakeReason || ''
   form.status = item.status || '待巩固'
+  form.questionType = item.questionType || '小题'
   form.aiGuideNote = item.aiGuideNote || ''
   form.images = Array.isArray(item.images) ? [...item.images] : []
   form.createdAt = item.createdAt || Date.now()
@@ -358,6 +361,7 @@ async function save() {
       content: form.content.trim(),
       mistakeReason: form.mistakeReason.trim(),
       status: form.status,
+      questionType: form.questionType || '小题',
       aiGuideNote: form.aiGuideNote.trim(),
       images: Array.isArray(form.images) ? form.images.slice() : [],
       createdAt: form.createdAt || now,
@@ -412,6 +416,7 @@ async function exportWordFromList(listToExport) {
 
   for (let i = 0; i < listToExport.length; i++) {
     const q = listToExport[i]
+    const qType = q.questionType || exportLayout.value || '小题'
     children.push(new Paragraph({ text: `${i + 1}. 【${q.subject || '未分类'}】${q.title || '（无标题）'}`, heading: HeadingLevel.HEADING_2 }))
     if (exportIncludeContent.value && (q.content || '').trim()) {
       children.push(new Paragraph({ text: q.content.trim() }))
@@ -445,8 +450,7 @@ async function exportWordFromList(listToExport) {
       }
     }
 
-    if (exportLayout.value === 'large') {
-      // Big question: give space then page break (except last)
+    if (qType === '大题' || qType === 'large') {
       children.push(new Paragraph({ text: ' ' }))
       children.push(new Paragraph({ text: ' ' }))
       children.push(new Paragraph({ text: ' ' }))
@@ -454,8 +458,7 @@ async function exportWordFromList(listToExport) {
         children.push(new Paragraph({ children: [new PageBreak()] }))
       }
     } else {
-      // Small question: leave blank space for calculation (~2-3 questions per page depending on content)
-      for (let s = 0; s < 8; s++) {
+      for (let s2 = 0; s2 < 8; s2++) {
         children.push(new Paragraph({ text: ' ' }))
       }
     }
@@ -555,7 +558,7 @@ onMounted(refresh)
             <label style="display:inline-flex; align-items:center; gap:6px;"><input type="checkbox" v-model="exportIncludeImages" style="width:auto;" /> 试卷照片</label>
           </div>
           <div style="margin-bottom:8px;">
-            <label style="margin-top:0;">题目排版（留计算空间）</label>
+            <label style="margin-top:0;">默认排版（未标记题目时使用）</label>
             <select v-model="exportLayout" style="max-width:320px;">
               <option value="small">小题：每题后留空白（约2-3题/页）</option>
               <option value="large">大题：每题单独一页（大空白）</option>
@@ -623,7 +626,7 @@ onMounted(refresh)
             <input type="checkbox" :checked="selectedIds.has(item.id)" @change="toggleSelect(item.id)" style="margin-top:4px; width:auto;" />
             <div>
               <div><span class="subject-tag">{{ item.subject }}</span> <strong>{{ item.title }}</strong></div>
-              <p class="muted" style="margin: 6px 0 0;">状态：{{ item.status }} ｜ 导出次数：{{ item.exportCount || 0 }} ｜ 更新：{{ new Date(item.updatedAt).toLocaleString('zh-CN') }}</p>
+                            <p class="muted" style="margin: 6px 0 0;">状态：{{ item.status }} ｜ 类型：{{ item.questionType || '小题' }} ｜ 导出次数：{{ item.exportCount || 0 }} ｜ 更新：{{ new Date(item.updatedAt).toLocaleString('zh-CN') }}</p>
             </div>
           </div>
           <div class="toolbar">
@@ -755,10 +758,16 @@ onMounted(refresh)
         </div>
       </details>
 
-      <label>状态</label>
+            <label>状态</label>
       <select v-model="form.status">
         <option value="待巩固">待巩固</option>
         <option value="已掌握">已掌握</option>
+      </select>
+
+      <label>题目类型（用于Word排版）</label>
+      <select v-model="form.questionType">
+        <option value="小题">小题（导出后留计算空白，约2-3题/页）</option>
+        <option value="大题">大题（导出后单独一页）</option>
       </select>
 
       <div class="toolbar" style="margin-top: 14px;">
@@ -769,7 +778,7 @@ onMounted(refresh)
 
     <div v-else-if="view === 'detail' && current" class="card">
       <h2>{{ current.title }}</h2>
-      <p><span class="subject-tag">{{ current.subject }}</span> ｜ 状态：{{ current.status }}</p>
+            <p><span class="subject-tag">{{ current.subject }}</span> ｜ 状态：{{ current.status }} ｜ 类型：{{ current.questionType || '小题' }}</p>
       <p class="muted">创建：{{ new Date(current.createdAt).toLocaleString('zh-CN') }} ｜ 更新：{{ new Date(current.updatedAt).toLocaleString('zh-CN') }} ｜ 导出次数：{{ current.exportCount || 0 }}</p>
 
       <h3>题目内容/备注</h3>
