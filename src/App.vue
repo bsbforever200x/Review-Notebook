@@ -412,24 +412,18 @@ async function exportWordFromList(listToExport) {
   for (let i = 0; i < listToExport.length; i++) {
     const q = listToExport[i]
     children.push(new Paragraph({ text: `${i + 1}. 【${q.subject || '未分类'}】${q.title || '（无标题）'}`, heading: HeadingLevel.HEADING_2 }))
-    children.push(new Paragraph({ children: [new TextRun({ text: `状态：${q.status || '待巩固'}`, bold: true })] }))
-    children.push(new Paragraph({ text: `导出次数：${q.exportCount || 0}` }))
-    children.push(new Paragraph({ text: `创建时间：${q.createdAt ? new Date(q.createdAt).toLocaleString('zh-CN') : '—'}` }))
-    children.push(new Paragraph({ text: `更新时间：${q.updatedAt ? new Date(q.updatedAt).toLocaleString('zh-CN') : '—'}` }))
-    if (exportIncludeContent.value) {
-      children.push(new Paragraph({ text: '题目内容/备注：' }))
-      children.push(new Paragraph({ text: q.content || '（无）' }))
+    if (exportIncludeContent.value && (q.content || '').trim()) {
+      children.push(new Paragraph({ text: q.content.trim() }))
     }
-    if (exportIncludeMistake.value) {
+    if (exportIncludeMistake.value && (q.mistakeReason || '').trim()) {
       children.push(new Paragraph({ text: '我哪里错了/卡点：' }))
-      children.push(new Paragraph({ text: q.mistakeReason || '（无）' }))
+      children.push(new Paragraph({ text: q.mistakeReason.trim() }))
     }
-    if (exportIncludeAi.value) {
+    if (exportIncludeAi.value && (q.aiGuideNote || '').trim()) {
       children.push(new Paragraph({ text: 'AI辅导记录：' }))
-      children.push(new Paragraph({ text: q.aiGuideNote || '（无）' }))
+      children.push(new Paragraph({ text: q.aiGuideNote.trim() }))
     }
     if (exportIncludeImages.value && Array.isArray(q.images) && q.images.length > 0) {
-      children.push(new Paragraph({ text: '试卷照片：' }))
       for (const imgUrl of q.images) {
         try {
           const bytes = dataUrlToUint8Array(imgUrl)
@@ -439,13 +433,13 @@ async function exportWordFromList(listToExport) {
             children: [
               new ImageRun({
                 data: bytes,
-                transformation: { width: 400, height: 300 },
+                transformation: { width: 520, height: 390 },
                 type: type
               })
             ]
           }))
         } catch (e) {
-          children.push(new Paragraph({ text: '（该图片导出失败）' }))
+          // skip failed image silently
         }
       }
     }
