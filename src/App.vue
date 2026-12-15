@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import QRCode from 'qrcode'
-import { Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel } from 'docx'
+import { Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel, PageBreak } from 'docx'
 import { listQuestions, saveQuestion, deleteQuestion, exportBackup, importBackup } from './db'
 import ParentView from './components/ParentView.vue'
 
@@ -19,6 +19,7 @@ const exportIncludeContent = ref(true)
 const exportIncludeMistake = ref(true)
 const exportIncludeAi = ref(true)
 const exportIncludeImages = ref(true)
+const exportLayout = ref('small') // small: 2-3 per page with space; large: one per page
 const qrDataUrl = ref('')
 const currentUrl = ref('')
 const apiKey = ref(localStorage.getItem('ds_api_key') || '')
@@ -433,7 +434,7 @@ async function exportWordFromList(listToExport) {
             children: [
               new ImageRun({
                 data: bytes,
-                transformation: { width: 520, height: 390 },
+                transformation: { width: 320, height: 240 },
                 type: type
               })
             ]
@@ -443,7 +444,21 @@ async function exportWordFromList(listToExport) {
         }
       }
     }
-    children.push(new Paragraph({ text: ' ' }))
+
+    if (exportLayout.value === 'large') {
+      // Big question: give space then page break (except last)
+      children.push(new Paragraph({ text: ' ' }))
+      children.push(new Paragraph({ text: ' ' }))
+      children.push(new Paragraph({ text: ' ' }))
+      if (i < listToExport.length - 1) {
+        children.push(new Paragraph({ children: [new PageBreak()] }))
+      }
+    } else {
+      // Small question: leave blank space for calculation (~2-3 questions per page depending on content)
+      for (let s = 0; s < 8; s++) {
+        children.push(new Paragraph({ text: ' ' }))
+      }
+    }
   }
 
   const doc = new Document({ sections: [{ children }] })
@@ -538,6 +553,13 @@ onMounted(refresh)
             <label style="display:inline-flex; align-items:center; gap:6px; margin-right:12px;"><input type="checkbox" v-model="exportIncludeMistake" style="width:auto;" /> 我哪里错了/卡点</label>
             <label style="display:inline-flex; align-items:center; gap:6px; margin-right:12px;"><input type="checkbox" v-model="exportIncludeAi" style="width:auto;" /> AI辅导记录</label>
             <label style="display:inline-flex; align-items:center; gap:6px;"><input type="checkbox" v-model="exportIncludeImages" style="width:auto;" /> 试卷照片</label>
+          </div>
+          <div style="margin-bottom:8px;">
+            <label style="margin-top:0;">题目排版（留计算空间）</label>
+            <select v-model="exportLayout" style="max-width:320px;">
+              <option value="small">小题：每题后留空白（约2-3题/页）</option>
+              <option value="large">大题：每题单独一页（大空白）</option>
+            </select>
           </div>
           <div class="toolbar" style="flex-wrap: wrap;">
             <button class="btn" @click="handleExport">导出备份(JSON)</button>
